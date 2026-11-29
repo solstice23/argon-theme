@@ -2143,13 +2143,10 @@ function hex2gray($hex){
 	return rgb2gray($rgb_array['R'], $rgb_array['G'], $rgb_array['B']);
 }
 function checkHEX($hex){
-	if (strlen($hex) != 7){
+	if (!is_string($hex)){
 		return False;
 	}
-	if (substr($hex,0,1) != "#"){
-		return False;
-	}
-	return True;
+	return preg_match('/^#[a-fA-F0-9]{6}$/', $hex) === 1;
 }
 //编辑文章界面新增 Meta 编辑模块
 function argon_meta_box_1(){

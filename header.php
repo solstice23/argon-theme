@@ -61,12 +61,12 @@
 ?>
 <?php
 	$cardradius = get_option('argon_card_radius');
-	if ($cardradius == ""){
+	if ($cardradius == "" || !is_numeric($cardradius)){
 		$cardradius = "4";
 	}
 	$cardradius_origin = $cardradius;
-	if (isset($_COOKIE["argon_card_radius"]) && $_COOKIE["argon_card_radius"] != ""){
-		$cardradius = $_COOKIE["argon_card_radius"];
+	if (isset($_COOKIE["argon_card_radius"]) && is_numeric($_COOKIE["argon_card_radius"])){
+		$cardradius = strval(floatval($_COOKIE["argon_card_radius"]));
 	}
 ?>
 <head>
@@ -101,14 +101,14 @@
 	<?php 	}
 		} ?>
 
-	<meta name="theme-color" content="<?php echo $themecolor; ?>">
-	<meta name="theme-color-rgb" content="<?php echo hex2str($themecolor); ?>">
-	<meta name="theme-color-origin" content="<?php echo $themecolor_origin; ?>">
+	<meta name="theme-color" content="<?php echo esc_attr($themecolor); ?>">
+	<meta name="theme-color-rgb" content="<?php echo esc_attr(hex2str($themecolor)); ?>">
+	<meta name="theme-color-origin" content="<?php echo esc_attr($themecolor_origin); ?>">
 	<meta name="argon-enable-custom-theme-color" content="<?php echo (get_option('argon_show_customize_theme_color_picker') != 'false' ? 'true' : 'false'); ?>">
 
 
-	<meta name="theme-card-radius" content="<?php echo $cardradius; ?>">
-	<meta name="theme-card-radius-origin" content="<?php echo $cardradius_origin; ?>">
+	<meta name="theme-card-radius" content="<?php echo esc_attr($cardradius); ?>">
+	<meta name="theme-card-radius-origin" content="<?php echo esc_attr($cardradius_origin); ?>">
 
 	<meta name="theme-version" content="<?php echo $GLOBALS['theme_version']; ?>">
 
@@ -269,7 +269,7 @@
 </style>
 <style id="theme_cardradius_css">
 	:root{
-		--card-radius: <?php echo $cardradius; ?>px;
+		--card-radius: <?php echo esc_attr($cardradius); ?>px;
 	}
 </style>
 
