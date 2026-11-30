@@ -958,14 +958,22 @@ function argon_get_comment_text($comment_ID = 0, $args = array()) {
 		'<img src="$1" alt="$2" />',
 		$comment_text
 	);
-	$comment_text = preg_replace(
+	//data-src 不在 KSES 的 URI 属性名单里，存评论时不会检查协议，这里生成 href 前只放行 http 和 https
+	$comment_text = preg_replace_callback(
 		'/<img src="(.*?)" alt="(.*?)" \/>/',
-		'<a href="$1" title="$2" data-fancybox="comment-' . $comment -> comment_ID . '-image" class="comment-image" rel="nofollow">
+		function ($matches) use ($comment) {
+			$image_url = esc_url($matches[1], array('http', 'https'));
+			$image_alt = esc_attr($matches[2]);
+			if ($image_url === ''){
+				return $image_alt;
+			}
+			return '<a href="' . $image_url . '" title="' . $image_alt . '" data-fancybox="comment-' . $comment -> comment_ID . '-image" class="comment-image" rel="nofollow">
 			<i class="fa fa-image" aria-hidden="true"></i>
 			' . __('查看图片', 'argon') . '
-			<img src="" alt="$2" class="comment-image-preview">
+			<img src="" alt="' . $image_alt . '" class="comment-image-preview">
 			<i class="comment-image-preview-mask"></i>
-		</a>',
+		</a>';
+		},
 		$comment_text
 	);
 	//表情
@@ -1152,7 +1160,7 @@ function argon_comment_shuoshuo_preview_format($comment, $args, $depth){
 				:
 			</span>
 			<span class="shuoshuo-comment-item-text">
-				<?php echo strip_tags(get_comment_text());?>
+				<?php echo user_can_view_comment($comment -> comment_ID) ? strip_tags(get_comment_text()) : __('该评论为悄悄话', 'argon');?>
 			</span>
 		</div>
 	</li>
@@ -1930,7 +1938,8 @@ function the_content_filter($content){
 	global $post;
 	$custom_css = get_post_meta($post -> ID, 'argon_custom_css', true);
 	if (!empty($custom_css)){
-		$content .= "<style>" . $custom_css . "</style>";
+		//CSS 里用不到 <，去掉它就没法用 </style> 跳出样式块
+		$content .= "<style>" . str_replace('<', '', $custom_css) . "</style>";
 	}
 
 	return $content;
@@ -2187,11 +2196,11 @@ function argon_meta_box_1(){
 		<p style="margin-top: 15px;"><?php _e("单独控制该文章的过时信息显示。", 'argon');?></p>
 		<h4><?php _e("文末附加内容", 'argon');?></h4>
 		<?php $argon_after_post = get_post_meta($post->ID, "argon_after_post", true);?>
-		<textarea name="argon_after_post" id="argon_after_post" rows="3" cols="30" style="width:100%;"><?php if (!empty($argon_after_post)){echo $argon_after_post;} ?></textarea>
+		<textarea name="argon_after_post" id="argon_after_post" rows="3" cols="30" style="width:100%;"><?php if (!empty($argon_after_post)){echo esc_textarea($argon_after_post);} ?></textarea>
 		<p style="margin-top: 15px;"><?php _e("给该文章设置单独的文末附加内容，留空则跟随全局，设为 <code>--none--</code> 则不显示。", 'argon');?></p>
 		<h4><?php _e("自定义 CSS", 'argon');?></h4>
 		<?php $argon_custom_css = get_post_meta($post->ID, "argon_custom_css", true);?>
-		<textarea name="argon_custom_css" id="argon_custom_css" rows="5" cols="30" style="width:100%;"><?php if (!empty($argon_custom_css)){echo $argon_custom_css;} ?></textarea>
+		<textarea name="argon_custom_css" id="argon_custom_css" rows="5" cols="30" style="width:100%;"><?php if (!empty($argon_custom_css)){echo esc_textarea($argon_custom_css);} ?></textarea>
 		<p style="margin-top: 15px;"><?php _e("给该文章添加单独的 CSS", 'argon');?></p>
 
 		<script>$ = window.jQuery;</script>
@@ -2273,10 +2282,23 @@ function argon_save_meta_data($post_id){
 	update_post_meta($post_id, 'argon_meta_simple', $_POST['argon_meta_simple']);
 	update_post_meta($post_id, 'argon_first_image_as_thumbnail', $_POST['argon_first_image_as_thumbnail']);
 	update_post_meta($post_id, 'argon_show_post_outdated_info', $_POST['argon_show_post_outdated_info']);
-	update_post_meta($post_id, 'argon_after_post', $_POST['argon_after_post']);
-	update_post_meta($post_id, 'argon_custom_css', $_POST['argon_custom_css']);
+	update_post_meta($post_id, 'argon_after_post', wp_slash(argon_sanitize_post_meta_value('argon_after_post', wp_unslash($_POST['argon_after_post'] ?? ''))));
+	update_post_meta($post_id, 'argon_custom_css', wp_slash(argon_sanitize_post_meta_value('argon_custom_css', wp_unslash($_POST['argon_custom_css'] ?? ''))));
 }
 add_action('save_post', 'argon_save_meta_data');
+//文末附加内容和自定义 CSS 会原样输出到页面，没有 unfiltered_html 权限的账号只能存过滤后的内容
+function argon_sanitize_post_meta_value($meta_key, $meta_value){
+	if (current_user_can('unfiltered_html')){
+		return $meta_value;
+	}
+	if ($meta_key == 'argon_after_post'){
+		return wp_kses_post($meta_value);
+	}
+	if ($meta_key == 'argon_custom_css'){
+		return str_replace('<', '', wp_strip_all_tags($meta_value));
+	}
+	return $meta_value;
+}
 function update_post_meta_ajax(){
 	if (!isset($_POST['argon_meta_box_nonce'])){
 		return;
@@ -2295,7 +2317,7 @@ function update_post_meta_ajax(){
 	}
 	$post_id = intval($_POST["post_id"]);
 	$meta_key = $_POST["meta_key"];
-	$meta_value = $_POST["meta_value"];
+	$meta_value = wp_slash(argon_sanitize_post_meta_value($meta_key, wp_unslash($_POST["meta_value"])));
 	$allowed_meta_keys = array(
 		'argon_hide_readingtime',
 		'argon_meta_simple',
@@ -2477,7 +2499,7 @@ function shortcode_progressbar($attr,$content=""){
 	if ($content != ""){
 		$out .= "<div class='progress-label'><span>" . $content . "</span></div>";
 	}
-	$progress = isset( $attr['progress'] ) ? $attr['progress'] : 100;
+	$progress = isset( $attr['progress'] ) ? max(0, min(100, floatval($attr['progress']))) : 100;
 	$out .= "<div class='progress-percentage'><span>" . $progress . "%</span></div>";
 	$out .= "</div><div class='progress'><div class='progress-bar";
 	$color = isset( $attr['color'] ) ? $attr['color'] : 'indigo';
@@ -2551,7 +2573,7 @@ function shortcode_alert($attr,$content=""){
 	}
 	$out .= "'>";
 	if (isset($attr['icon'])){
-		$out .= "<span class='alert-inner--icon'><i class='fa fa-" . $attr['icon'] . "'></i></span>";
+		$out .= "<span class='alert-inner--icon'><i class='fa fa-" . esc_attr($attr['icon']) . "'></i></span>";
 	}
 	$out .= "<span class='alert-inner--text'>";
 	if (isset($attr['title'])){
@@ -2595,7 +2617,7 @@ function shortcode_admonition($attr,$content=""){
 	if (isset($attr['title'])){
 		$out .= "<div class='admonition-title'>";
 		if (isset($attr['icon'])){
-			$out .= "<i class='fa fa-" . $attr['icon'] . "'></i> ";
+			$out .= "<i class='fa fa-" . esc_attr($attr['icon']) . "'></i> ";
 		}
 		$out .= $attr['title'] . "</div>";
 	}
@@ -2652,7 +2674,7 @@ function shortcode_collapse_block($attr,$content=""){
 
 	$out .= "<div class='collapse-block-title'>";
 	if (isset($attr['icon'])){
-		$out .= "<i class='fa fa-" . $attr['icon'] . "'></i> ";
+		$out .= "<i class='fa fa-" . esc_attr($attr['icon']) . "'></i> ";
 	}
 	$out .= "<span class='collapse-block-title-inner'>" . $title . "</span><i class='collapse-icon fa fa-angle-down'></i></div>";
 
@@ -2697,7 +2719,7 @@ function shortcode_friend_link($attr,$content=""){
 				<div class='card shadow-sm friend-link-container" . ($friendlink -> link_image == "" ? " no-avatar" : "") . "'>";
 		if ($friendlink -> link_image != ''){
 			$out .= "
-					<img src='" . $friendlink -> link_image . "' class='friend-link-avatar bg-gradient-secondary'>";
+					<img src='" . esc_url($friendlink -> link_image) . "' class='friend-link-avatar bg-gradient-secondary'>";
 		}
 		$out .= "	<div class='friend-link-content'>
 						<div class='friend-link-title title text-primary'>
@@ -2763,7 +2785,7 @@ function shortcode_friend_link_simple($attr,$content=""){
 				$row_tag_open = False;
 				$out .= "</div>";
 			}
-			$out .= "<div class='friend-category-title text-black'>" . $now[1] . "</div>";
+			$out .= "<div class='friend-category-title text-black'>" . esc_html($now[1]) . "</div>";
 		}
 		if ($now[0] == 'link'){
 			if ($row_tag_open == False){
@@ -2775,26 +2797,26 @@ function shortcode_friend_link_simple($attr,$content=""){
 				<div class='card shadow-sm'>
 					<div class='d-flex'>
 						<div class='friend-link-avatar'>
-							<a target='_blank' href='" . $now[1] . "'>";
+							<a target='_blank' href='" . esc_url($now[1]) . "'>";
 			if (!ctype_space($now[4]) && $now[4] != '' && isset($now[4])){
-				$out .= "<img src='" . $now[4] . "' class='icon bg-gradient-secondary rounded-circle text-white' style='pointer-events: none;'>
+				$out .= "<img src='" . esc_url($now[4]) . "' class='icon bg-gradient-secondary rounded-circle text-white' style='pointer-events: none;'>
 						</img>";
 			}else{
-				$out .= "<div class='icon icon-shape bg-gradient-primary rounded-circle text-white'>" . mb_substr($now[2], 0, 1) . "
+				$out .= "<div class='icon icon-shape bg-gradient-primary rounded-circle text-white'>" . esc_html(mb_substr($now[2], 0, 1)) . "
 						</div>";
 			}
 
 			$out .= "		</a>
 						</div>
 						<div class='pl-3'>
-							<div class='friend-link-title title text-primary'><a target='_blank' href='" . $now[1] . "'>" . $now[2] . "</a>
+							<div class='friend-link-title title text-primary'><a target='_blank' href='" . esc_url($now[1]) . "'>" . esc_html($now[2]) . "</a>
 						</div>";
 			if (!ctype_space($now[3]) && $now[3] != ''  && isset($now[3])){
-				$out .= "<p class='friend-link-description'>" . $now[3] . "</p>";
+				$out .= "<p class='friend-link-description'>" . esc_html($now[3]) . "</p>";
 			}else{
 				/*$out .= "<p class='friend-link-description'>&nbsp;</p>";*/
 			}
-			$out .= "		<a target='_blank' href='" . $now[1] . "' class='text-primary opacity-8'>前往</a>
+			$out .= "		<a target='_blank' href='" . esc_url($now[1]) . "' class='text-primary opacity-8'>前往</a>
 						</div>
 					</div>
 				</div>
@@ -2854,7 +2876,7 @@ function shortcode_hidden($attr,$content=""){
 	}
 	$out .= "'";
 	if ($tip != ''){
-		$out .= " title='" . $tip ."'";
+		$out .= " title='" . esc_attr($tip) ."'";
 	}
 	$out .= ">" . $content . "</span>";
 	return $out;
@@ -2868,6 +2890,7 @@ function shortcode_github($attr,$content=""){
 	$size = isset( $attr['size'] ) ? $attr['size'] : 'full';
 
 	$description = "";
+	$homepage = "";
 	$stars = "";
 	$forks = "";
 
@@ -2892,9 +2915,9 @@ function shortcode_github($attr,$content=""){
 				throw new Exception("");
 			}
 			$json = json_decode($json);
-			$description = esc_html($json -> description);
+			$description = (string) $json -> description;
 			if (!empty($json -> homepage)){
-				$description .= esc_html(" <a href='" . $json -> homepage . "' target='_blank' no-pjax>" . $json -> homepage . "</a>");
+				$homepage = (string) $json -> homepage;
 			}
 			$stars = $json -> stargazers_count;
 			$forks = $json -> forks_count;
@@ -2904,7 +2927,7 @@ function shortcode_github($attr,$content=""){
 		restore_error_handler();
 	}
 
-	$out = "<div class='github-info-card github-info-card-" . $size . " card shadow-sm' data-author='" . $author . "' data-project='" . $project . "' githubinfo-card-id='" . $github_info_card_id . "' data-getdata='" . $getdata . "' data-description='" . $description . "' data-stars='" . $stars . "' data-forks='" . $forks . "'>";
+	$out = "<div class='github-info-card github-info-card-" . esc_attr($size) . " card shadow-sm' data-author='" . esc_attr($author) . "' data-project='" . esc_attr($project) . "' githubinfo-card-id='" . esc_attr($github_info_card_id) . "' data-getdata='" . esc_attr($getdata) . "' data-description='" . esc_attr($description) . "' data-homepage='" . esc_attr($homepage) . "' data-stars='" . esc_attr($stars) . "' data-forks='" . esc_attr($forks) . "'>";
 	$out .= "<div class='github-info-card-header'><a href='https://github.com/' ref='nofollow' target='_blank' title='Github' no-pjax><span><i class='fa fa-github'></i>";
 	if ($size != "mini"){
 		$out .= " GitHub";
@@ -2912,8 +2935,8 @@ function shortcode_github($attr,$content=""){
 	$out .= "</span></a></div>";
 	$out .= "<div class='github-info-card-body'>
 			<div class='github-info-card-name-a'>
-				<a href='https://github.com/" . $author . "/" . $project . "' target='_blank' no-pjax>
-					<span class='github-info-card-name'>" . $author . "/" . $project . "</span>
+				<a href='" . esc_url("https://github.com/" . $author . "/" . $project) . "' target='_blank' no-pjax>
+					<span class='github-info-card-name'>" . esc_html($author . "/" . $project) . "</span>
 				</a>
 				</div>
 			<div class='github-info-card-description'></div>
@@ -2938,16 +2961,16 @@ function shortcode_video($attr,$content=""){
 	$autoplay = isset( $attr['autoplay'] ) ? $attr['autoplay'] : 'false';
 	$out = "<video";
 	if ($width != ''){
-		$out .= " width='" . $width . "'";
+		$out .= " width='" . esc_attr($width) . "'";
 	}
 	if ($height != ''){
-		$out .= " height='" . $height . "'";
+		$out .= " height='" . esc_attr($height) . "'";
 	}
 	if ($autoplay == 'true'){
 		$out .= " autoplay";
 	}
 	$out .= " controls>";
-	$out .= "<source src='" . $url . "'>";
+	$out .= "<source src='" . esc_url($url) . "'>";
 	$out .= "</video>";
 	return $out;
 }
