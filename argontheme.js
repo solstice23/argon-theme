@@ -2006,19 +2006,46 @@ $(document).on("click" , ".collapse-block .collapse-block-title" , function(){
 	$("html").trigger("scroll");
 });
 
+/*仓库简介和主页由仓库主人控制，只按纯文本渲染，主页只认 http 和 https*/
+function renderGithubInfoCardDescription($card, description, homepage){
+	let descriptionElement = $(".github-info-card-description", $card);
+	descriptionElement.text(description == null ? "" : String(description));
+	if (homepage == null || homepage === ""){
+		return;
+	}
+	let homepageText = String(homepage);
+	let homepageUrl;
+	try{
+		homepageUrl = new URL(homepageText);
+	}catch (error){
+		return;
+	}
+	if (homepageUrl.protocol !== "http:" && homepageUrl.protocol !== "https:"){
+		return;
+	}
+	let homepageLink = document.createElement("a");
+	homepageLink.href = homepageUrl.href;
+	homepageLink.target = "_blank";
+	homepageLink.rel = "noopener noreferrer";
+	homepageLink.setAttribute("no-pjax", "");
+	homepageLink.textContent = homepageText;
+	descriptionElement.append(document.createTextNode(" "));
+	descriptionElement.append(homepageLink);
+}
+
 /*获得 Github Repo Shortcode 信息卡内容*/
 function getGithubInfoCardContent(){
 	$(".github-info-card").each(function(){
 		(function($this){
 			if ($this.attr("data-getdata") == "backend"){
-				$(".github-info-card-description" , $this).html($this.attr("data-description"));
-				$(".github-info-card-stars" , $this).html($this.attr("data-stars"));
-				$(".github-info-card-forks" , $this).html($this.attr("data-forks"));
+				renderGithubInfoCardDescription($this, $this.attr("data-description"), $this.attr("data-homepage"));
+				$(".github-info-card-stars" , $this).text($this.attr("data-stars"));
+				$(".github-info-card-forks" , $this).text($this.attr("data-forks"));
 				return;
 			}
-			$(".github-info-card-description" , $this).html("Loading...");
-			$(".github-info-card-stars" , $this).html("-");
-			$(".github-info-card-forks" , $this).html("-");
+			$(".github-info-card-description" , $this).text("Loading...");
+			$(".github-info-card-stars" , $this).text("-");
+			$(".github-info-card-forks" , $this).text("-");
 			author = $this.attr("data-author");
 			project = $this.attr("data-project");
 			$.ajax({
@@ -2026,19 +2053,15 @@ function getGithubInfoCardContent(){
 				type : "GET",
 				dataType : "json",
 				success : function(result){
-					description = result.description;
-					if (result.homepage != "" && result.homepage != null){
-						description += " <a href='" + result.homepage + "' target='_blank' no-pjax>" + result.homepage + "</a>"
-					}
-					$(".github-info-card-description" , $this).html(description);
-					$(".github-info-card-stars" , $this).html(result.stargazers_count);
-					$(".github-info-card-forks" , $this).html(result.forks_count);
+					renderGithubInfoCardDescription($this, result.description, result.homepage);
+					$(".github-info-card-stars" , $this).text(result.stargazers_count);
+					$(".github-info-card-forks" , $this).text(result.forks_count);
 				},
 				error : function(xhr){
 					if (xhr.status == 404){
-						$(".github-info-card-description" , $this).html(__("找不到该 Repo"));
+						$(".github-info-card-description" , $this).text(__("找不到该 Repo"));
 					}else{
-						$(".github-info-card-description" , $this).html(__("获取 Repo 信息失败"));
+						$(".github-info-card-description" , $this).text(__("获取 Repo 信息失败"));
 					}
 				}
 			});

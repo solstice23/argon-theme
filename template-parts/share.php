@@ -55,12 +55,17 @@ $_SERVER['HTTP_HOST']);?>&text=<?php echo urlencode(html_entity_decode(get_the_t
 	</button>
 </div>
 <script type="text/javascript">
+	<?php
+		//字符串放进内联脚本前统一 JSON 编码，< > & ' " 都转成 \u 转义，正文里解码出来的 </script> 也跳不出脚本
+		$argon_share_json_flags = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE;
+		global $post;
+	?>
 	socialShare("#share", {
-	    title : '<?php echo addslashes(html_entity_decode(get_the_title())); ?>',
-	    description : '<?php echo addslashes(html_entity_decode(wp_trim_words(html_entity_decode(get_the_content()), 50)));?>',
-	    wechatQrcodeTitle : "<?php _e('分享到微信', 'argon');?>",
-	    wechatQrcodeHelper : '<?php _e('微信扫描二维码', 'argon');?>',
-	    source : '<?php global $post; echo get_permalink($post -> ID); ?>'
+	    title : <?php echo wp_json_encode(html_entity_decode(get_the_title()), $argon_share_json_flags); ?>,
+	    description : <?php echo wp_json_encode(html_entity_decode(wp_trim_words(html_entity_decode(get_the_content()), 50)), $argon_share_json_flags); ?>,
+	    wechatQrcodeTitle : <?php echo wp_json_encode(__('分享到微信', 'argon'), $argon_share_json_flags); ?>,
+	    wechatQrcodeHelper : <?php echo wp_json_encode(__('微信扫描二维码', 'argon'), $argon_share_json_flags); ?>,
+	    source : <?php echo wp_json_encode(get_permalink($post -> ID), $argon_share_json_flags); ?>
 	});
 	$("#share_show")[0].onclick = function(){
 		$("#share_container").addClass("opened");
