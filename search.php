@@ -32,8 +32,17 @@
 						?>
 					</div>
 					<script>
-						$(".search-filter").prop("checked", false);
-						$("<?php echo "#search_filter_" . implode(",#search_filter_", $current_filters_type); ?>").prop("checked", true);
+						(function(){
+							function syncSearchFilters(){
+								$(".search-filter").prop("checked", false);
+								$("<?php echo "#search_filter_" . implode(",#search_filter_", $current_filters_type); ?>").prop("checked", true);
+							}
+							if (document.readyState === 'loading'){
+								document.addEventListener('DOMContentLoaded', syncSearchFilters, { once: true });
+							} else {
+								syncSearchFilters();
+							}
+						})();
 					</script>
 			<?php } ?>
 			<p class="text-black mt-3 mb-0 opacity-8">

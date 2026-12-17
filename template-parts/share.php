@@ -55,52 +55,75 @@ $_SERVER['HTTP_HOST']);?>&text=<?php echo urlencode(html_entity_decode(get_the_t
 	</button>
 </div>
 <script type="text/javascript">
-	socialShare("#share", {
-	    title : '<?php echo addslashes(html_entity_decode(get_the_title())); ?>',
-	    description : '<?php echo addslashes(html_entity_decode(wp_trim_words(html_entity_decode(get_the_content()), 50)));?>',
-	    wechatQrcodeTitle : "<?php _e('分享到微信', 'argon');?>",
-	    wechatQrcodeHelper : '<?php _e('微信扫描二维码', 'argon');?>',
-	    source : '<?php global $post; echo get_permalink($post -> ID); ?>'
-	});
-	$("#share_show")[0].onclick = function(){
-		$("#share_container").addClass("opened");
-	};
-	$("#share_copy_link")[0].onclick = function(){
-		let input = document.createElement('input');
-		document.body.appendChild(input);
-		input.setAttribute("value", window.location.href);
-		input.setAttribute("readonly", "readonly");
-		input.setAttribute("style", "opacity: 0;mouse-events:none;");
-		input.select();
-		if (document.execCommand('copy')){
-			iziToast.show({
-				title: '<?php _e('链接已复制', 'argon');?>',
-				message: "<?php _e('链接已复制到剪贴板', 'argon');?>",
-				class: 'shadow',
-				position: 'topRight',
-				backgroundColor: '#2dce89',
-				titleColor: '#ffffff',
-				messageColor: '#ffffff',
-				iconColor: '#ffffff',
-				progressBarColor: '#ffffff',
-				icon: 'fa fa-check',
-				timeout: 5000
-			});
-		}else{
-			iziToast.show({
-				title: '<?php _e('复制失败', 'argon');?>',
-				message: "<?php _e('请手动复制链接', 'argon');?>",
-				class: 'shadow',
-				position: 'topRight',
-				backgroundColor: '#f5365c',
-				titleColor: '#ffffff',
-				messageColor: '#ffffff',
-				iconColor: '#ffffff',
-				progressBarColor: '#ffffff',
-				icon: 'fa fa-close',
-				timeout: 5000
-			});
+	(function(){
+		function initShare(){
+			function mount(){
+				socialShare("#share", {
+				    title : '<?php echo addslashes(html_entity_decode(get_the_title())); ?>',
+				    description : '<?php echo addslashes(html_entity_decode(wp_trim_words(html_entity_decode(get_the_content()), 50)));?>',
+				    wechatQrcodeTitle : "<?php _e('分享到微信', 'argon');?>",
+				    wechatQrcodeHelper : '<?php _e('微信扫描二维码', 'argon');?>',
+				    source : '<?php global $post; echo get_permalink($post -> ID); ?>'
+				});
+			}
+			if (typeof window.socialShare === 'function'){
+				mount();
+			} else if (typeof window.argonLoadShareJs === 'function'){
+				window.argonLoadShareJs(mount);
+			} else {
+				var base = (window.argonConfig && window.argonConfig.assets_path) ? window.argonConfig.assets_path : '';
+				var s = document.createElement('script');
+				s.src = base + '/assets/vendor/sharejs/share.min.js';
+				s.async = true;
+				s.onload = mount;
+				document.head.appendChild(s);
+			}
+			$("#share_show")[0].onclick = function(){
+				$("#share_container").addClass("opened");
+			};
+			$("#share_copy_link")[0].onclick = function(){
+				let input = document.createElement('input');
+				document.body.appendChild(input);
+				input.setAttribute("value", window.location.href);
+				input.setAttribute("readonly", "readonly");
+				input.setAttribute("style", "opacity: 0;mouse-events:none;");
+				input.select();
+				if (document.execCommand('copy')){
+					iziToast.show({
+						title: '<?php _e('链接已复制', 'argon');?>',
+						message: "<?php _e('链接已复制到剪贴板', 'argon');?>",
+						class: 'shadow',
+						position: 'topRight',
+						backgroundColor: '#2dce89',
+						titleColor: '#ffffff',
+						messageColor: '#ffffff',
+						iconColor: '#ffffff',
+						progressBarColor: '#ffffff',
+						icon: 'fa fa-check',
+						timeout: 5000
+					});
+				}else{
+					iziToast.show({
+						title: '<?php _e('复制失败', 'argon');?>',
+						message: "<?php _e('请手动复制链接', 'argon');?>",
+						class: 'shadow',
+						position: 'topRight',
+						backgroundColor: '#f5365c',
+						titleColor: '#ffffff',
+						messageColor: '#ffffff',
+						iconColor: '#ffffff',
+						progressBarColor: '#ffffff',
+						icon: 'fa fa-close',
+						timeout: 5000
+					});
+				}
+				document.body.removeChild(input);
+			};
 		}
-		document.body.removeChild(input);
-	};
+		if (document.readyState === 'loading'){
+			document.addEventListener('DOMContentLoaded', initShare, { once: true });
+		} else {
+			initShare();
+		}
+	})();
 </script>

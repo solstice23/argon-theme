@@ -1,6 +1,6 @@
 					<footer id="footer" class="site-footer card shadow-sm border-0">
 						<?php
-							echo get_option('argon_footer_html');
+							echo argon_optimize_footer_html(get_option('argon_footer_html'));
 						?>
 						<div>Theme <a href="https://github.com/solstice23/argon-theme" target="_blank"><strong>Argon</strong></a><?php if (get_option('argon_hide_footer_author') != 'true') {echo " By solstice23"; }?></div>
 					</footer>
@@ -67,9 +67,7 @@
 			</script>
 		<?php }?>
 
-		<?php if (get_option('argon_enable_code_highlight') == 'true') { /*Highlight.js*/?>
-			<link rel="stylesheet" href="<?php echo $GLOBALS['assets_path']; ?>/assets/vendor/highlight/styles/<?php echo get_option('argon_code_theme') == '' ? 'vs2015' : get_option('argon_code_theme'); ?>.css">
-		<?php }?>
+		<?php /* Highlight.js theme CSS is loaded on demand by argontheme.js when code blocks are present. */ ?>
 
 	</div>
 </div>

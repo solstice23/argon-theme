@@ -7,6 +7,82 @@ if (typeof(argonConfig) == "undefined"){
 if (typeof(argonConfig.wp_path) == "undefined"){
 	argonConfig.wp_path = "/";
 }
+/* 按需加载静态资源（兼容 PJAX 与 CDN assets_path） */
+var argonAssetPromises = {};
+function argonGetAssetUrl(relativePath) {
+	let base = (argonConfig && argonConfig.assets_path) ? argonConfig.assets_path.replace(/\/$/, '') : '';
+	let ver = (argonConfig && argonConfig.theme_version) ? ('?ver=' + encodeURIComponent(argonConfig.theme_version)) : '';
+	return base + relativePath + ver;
+}
+function argonLoadScriptOnce(url) {
+	if (!url) return Promise.resolve();
+	if (argonAssetPromises['js:' + url]) return argonAssetPromises['js:' + url];
+	argonAssetPromises['js:' + url] = new Promise(function(resolve, reject) {
+		let script = document.createElement('script');
+		script.src = url;
+		script.async = true;
+		script.onload = resolve;
+		script.onerror = function() {
+			delete argonAssetPromises['js:' + url];
+			reject(new Error('Failed to load script: ' + url));
+		};
+		document.head.appendChild(script);
+	});
+	return argonAssetPromises['js:' + url];
+}
+function argonLoadStyleOnce(url) {
+	if (!url) return Promise.resolve();
+	if (argonAssetPromises['css:' + url]) return argonAssetPromises['css:' + url];
+	let existing = document.querySelector('link[rel="stylesheet"][href="' + url + '"]');
+	if (existing) {
+		argonAssetPromises['css:' + url] = Promise.resolve();
+		return argonAssetPromises['css:' + url];
+	}
+	argonAssetPromises['css:' + url] = new Promise(function(resolve) {
+		let link = document.createElement('link');
+		link.rel = 'stylesheet';
+		link.href = url;
+		link.onload = resolve;
+		link.onerror = resolve;
+		document.head.appendChild(link);
+	});
+	return argonAssetPromises['css:' + url];
+}
+function argonCopyText(text) {
+	if (window.isSecureContext && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+		return navigator.clipboard.writeText(text);
+	}
+	return new Promise(function(resolve, reject) {
+		let textarea = document.createElement('textarea');
+		textarea.value = text;
+		textarea.setAttribute('readonly', '');
+		textarea.style.position = 'fixed';
+		textarea.style.opacity = '0';
+		textarea.style.pointerEvents = 'none';
+		document.body.appendChild(textarea);
+		textarea.select();
+		try {
+			if (document.execCommand('copy')) {
+				resolve();
+			} else {
+				reject(new Error('Copy command failed'));
+			}
+		} catch (err) {
+			reject(err);
+		} finally {
+			document.body.removeChild(textarea);
+		}
+	});
+}
+window.argonLoadShareJs = function(cb) {
+	if (typeof window.socialShare === 'function') {
+		if (typeof cb === 'function') cb();
+		return Promise.resolve();
+	}
+	return argonLoadScriptOnce(argonGetAssetUrl('/assets/vendor/sharejs/share.min.js')).then(function() {
+		if (typeof cb === 'function') cb();
+	});
+};
 /*Cookies 操作*/
 function setCookie(cname, cvalue, exdays) {
 	let d = new Date();
@@ -622,7 +698,19 @@ if (argonConfig.waterflow_columns != "1") {
 		} , 300);
 	});
 	//博客设置
+	let blogSettingsAssetsPromise = null;
+	function preloadBlogSettingsAssets() {
+		if (!blogSettingsAssetsPromise) {
+			blogSettingsAssetsPromise = Promise.all([
+				typeof window.initCardRadiusSlider === 'function' ? window.initCardRadiusSlider() : Promise.resolve(),
+				typeof window.initThemeColorPicker === 'function' ? window.initThemeColorPicker() : Promise.resolve()
+			]);
+		}
+		return blogSettingsAssetsPromise;
+	}
+	$toggleBlogSettings.on("pointerenter focus", preloadBlogSettingsAssets);
 	$toggleBlogSettings.on("click" , function(){
+		preloadBlogSettingsAssets();
 		$("#float_action_buttons").toggleClass("blog_settings_opened");
 	});
 	$("#close_blog_settings").on("click" , function(){
@@ -724,37 +812,57 @@ if (argonConfig.waterflow_columns != "1") {
 	$fabtns.removeClass("fabtns-unloaded");
 }();
 
-/*卡片圆角大小调整*/
+/*卡片圆角大小调整（按需加载 noUiSlider）*/
 !function(){
+	let initialized = false;
+	let initPromise = null;
 	function setCardRadius(radius, setcookie){
 		document.documentElement.style.setProperty('--card-radius', radius + "px");
 		if (setcookie){
 			setCookie("argon_card_radius", radius, 365);
 		}
 	}
-	let slider = document.getElementById('blog_setting_card_radius');
-	noUiSlider.create(slider, {
-		start: [$("meta[name='theme-card-radius']").attr("content")],
-		step: 0.5,
-		connect: [true, false],
-		range: {
-			'min': [0],
-			'max': [30]
+	function mountSlider(){
+		if (initialized) return;
+		let slider = document.getElementById('blog_setting_card_radius');
+		if (!slider || typeof noUiSlider === 'undefined') return;
+		initialized = true;
+		noUiSlider.create(slider, {
+			start: [$("meta[name='theme-card-radius']").attr("content")],
+			step: 0.5,
+			connect: [true, false],
+			range: {
+				'min': [0],
+				'max': [30]
+			}
+		});
+		slider.noUiSlider.on('update', function (values){
+			let value = values[0];
+			setCardRadius(value, false);
+		});
+		slider.noUiSlider.on('set', function (values){
+			let value = values[0];
+			setCardRadius(value, true);
+		});
+		$(document).on("click" , "#blog_setting_card_radius_to_default" , function(){
+			slider.noUiSlider.set($("meta[name='theme-card-radius-origin']").attr("content"));
+			setCardRadius($("meta[name='theme-card-radius-origin']").attr("content"), false);
+			setCookie("argon_card_radius", $("meta[name='theme-card-radius-origin']").attr("content"), 0);
+		});
+	}
+	window.initCardRadiusSlider = function(){
+		if (initialized) return Promise.resolve();
+		if (typeof noUiSlider !== 'undefined') {
+			mountSlider();
+			return Promise.resolve();
 		}
-	});
-	slider.noUiSlider.on('update', function (values){
-		let value = values[0];
-		setCardRadius(value, false);
-	});
-	slider.noUiSlider.on('set', function (values){
-		let value = values[0];
-		setCardRadius(value, true);
-	});
-	$(document).on("click" , "#blog_setting_card_radius_to_default" , function(){
-		slider.noUiSlider.set($("meta[name='theme-card-radius-origin']").attr("content"));
-		setCardRadius($("meta[name='theme-card-radius-origin']").attr("content"), false);
-		setCookie("argon_card_radius", $("meta[name='theme-card-radius-origin']").attr("content"), 0);
-	});
+		if (!initPromise) {
+			initPromise = argonLoadScriptOnce(argonGetAssetUrl('/assets/vendor/nouislider/js/nouislider.min.js'))
+				.then(mountSlider)
+				.catch(function(){ initPromise = null; });
+		}
+		return initPromise;
+	};
 }();
 
 /*评论区 & 发送评论*/
@@ -1695,47 +1803,114 @@ function showPostOutdateToast(){
 }
 showPostOutdateToast();
 
-/*Zoomify*/
+/*Zoomify（按需加载）*/
 function zoomifyInit(root = document){
 	if (argonConfig.zoomify == false){
 		return;
 	}
-	$("article img", root).zoomify(argonConfig.zoomify);
+	let $imgs = $("article img", root);
+	if ($imgs.length === 0){
+		return;
+	}
+	if (typeof $.fn.zoomify === 'function'){
+		$imgs.zoomify(argonConfig.zoomify);
+		return;
+	}
+	Promise.all([
+		argonLoadStyleOnce(argonGetAssetUrl('/assets/vendor/zoomify/zoomify.css')),
+		argonLoadScriptOnce(argonGetAssetUrl('/assets/vendor/zoomify/zoomify.js'))
+	]).then(function(){
+		if (typeof $.fn.zoomify === 'function'){
+			$("article img", root).zoomify(argonConfig.zoomify);
+		}
+	}).catch(function(){});
 }
 zoomifyInit();
 
-/*Fancybox*/
-$.fancybox.defaults.transitionEffect = "slide";
-$.fancybox.defaults.buttons = ["zoom", "fullScreen", "thumbs", "close"];
-$.fancybox.defaults.lang = argonConfig.language;
-$.fancybox.defaults.i18n = {
-	en_US: {
-		CLOSE: "Close",
-		NEXT: "Next",
-		PREV: "Previous",
-		ERROR: "The requested content cannot be loaded. <br/> Please try again later.",
-		PLAY_START: "Start slideshow",
-		PLAY_STOP: "Pause slideshow",
-		FULL_SCREEN: "Full screen",
-		THUMBS: "Thumbnails",
-		DOWNLOAD: "Download",
-		SHARE: "Share",
-		ZOOM: "Zoom"
-	},
-	zh_CN: {
-		CLOSE: "关闭",
-		NEXT: "下一张",
-		PREV: "上一张",
-		ERROR: "图片加载失败",
-		PLAY_START: "开始幻灯片展示",
-		PLAY_STOP: "暂停幻灯片展示",
-		FULL_SCREEN: "全屏",
-		THUMBS: "缩略图",
-		DOWNLOAD: "下载",
-		SHARE: "分享",
-		ZOOM: "缩放"
+/*Fancybox（按需加载）*/
+function configureFancyboxDefaults(){
+	if (!window.jQuery || !$.fancybox || $.fancybox._argonConfigured){
+		return;
 	}
-};
+	$.fancybox._argonConfigured = true;
+	$.fancybox.defaults.transitionEffect = "slide";
+	$.fancybox.defaults.buttons = ["zoom", "fullScreen", "thumbs", "close"];
+	$.fancybox.defaults.lang = argonConfig.language;
+	$.fancybox.defaults.i18n = {
+		en_US: {
+			CLOSE: "Close",
+			NEXT: "Next",
+			PREV: "Previous",
+			ERROR: "The requested content cannot be loaded. <br/> Please try again later.",
+			PLAY_START: "Start slideshow",
+			PLAY_STOP: "Pause slideshow",
+			FULL_SCREEN: "Full screen",
+			THUMBS: "Thumbnails",
+			DOWNLOAD: "Download",
+			SHARE: "Share",
+			ZOOM: "Zoom"
+		},
+		zh_CN: {
+			CLOSE: "关闭",
+			NEXT: "下一张",
+			PREV: "上一张",
+			ERROR: "图片加载失败",
+			PLAY_START: "开始幻灯片展示",
+			PLAY_STOP: "暂停幻灯片展示",
+			FULL_SCREEN: "全屏",
+			THUMBS: "缩略图",
+			DOWNLOAD: "下载",
+			SHARE: "分享",
+			ZOOM: "缩放"
+		}
+	};
+}
+let argonFancyboxPromise = null;
+function ensureFancyboxLoaded(){
+	if (window.jQuery && $.fancybox){
+		configureFancyboxDefaults();
+		return Promise.resolve();
+	}
+	if (!argonFancyboxPromise){
+		argonFancyboxPromise = Promise.all([
+			argonLoadStyleOnce(argonGetAssetUrl('/assets/vendor/fancybox/jquery.fancybox.min.css')),
+			argonLoadScriptOnce(argonGetAssetUrl('/assets/vendor/fancybox/jquery.fancybox.min.js'))
+		]).then(configureFancyboxDefaults).catch(function(){
+			argonFancyboxPromise = null;
+		});
+	}
+	return argonFancyboxPromise;
+}
+function fancyboxInit(root = document){
+	if (!$("[data-fancybox]", root).length){
+		return;
+	}
+	if (window.jQuery && $.fancybox){
+		configureFancyboxDefaults();
+		return;
+	}
+	let triggerLoad = function(){ ensureFancyboxLoaded(); };
+	if (typeof window.requestIdleCallback === 'function'){
+		window.requestIdleCallback(triggerLoad, { timeout: 1500 });
+	} else {
+		window.setTimeout(triggerLoad, 200);
+	}
+}
+$(document).on("click", "[data-fancybox]", function(e){
+	if (window.jQuery && $.fancybox){
+		configureFancyboxDefaults();
+		return;
+	}
+	e.preventDefault();
+	e.stopImmediatePropagation();
+	let trigger = this;
+	ensureFancyboxLoaded().then(function(){
+		if (window.jQuery && $.fancybox){
+			$(trigger).trigger("click");
+		}
+	});
+});
+fancyboxInit();
 
 /*Lazyload*/
 function lazyloadInit(root = document){
@@ -1895,6 +2070,7 @@ window.argonInstallPjaxLifecycle($, {
 	replace: function(primary, cached){
 		lazyloadInit(primary);
 		zoomifyInit(primary);
+		fancyboxInit(primary);
 		highlightJsRender(primary);
 		if (!cached) panguInit(primary);
 		clampInit(primary);
@@ -2218,67 +2394,95 @@ function rgb2str(rgb){
 function hex2str(hex){
 	return rgb2str(hex2rgb(hex));
 }
-//颜色选择器 & 切换主题色
-if ($("meta[name='argon-enable-custom-theme-color']").attr("content") == 'true'){
-	let themeColorPicker = new Pickr({
-		el: '#theme-color-picker',
-		container: 'body',
-		theme: 'monolith',
-		closeOnScroll: false,
-		appClass: 'theme-color-picker-box',
-		useAsButton: false,
-		padding: 8,
-		inline: false,
-		autoReposition: true,
-		sliders: 'h',
-		disabled: false,
-		lockOpacity: true,
-		outputPrecision: 0,
-		comparison: false,
-		default: $("meta[name='theme-color']").attr("content"),
-		swatches: ['#5e72e4', '#fa7298', '#009688', '#607d8b', '#2196f3', '#3f51b5', '#ff9700', '#109d58', '#dc4437', '#673bb7', '#212121', '#795547'],
-		defaultRepresentation: 'HEX',
-		showAlways: false,
-		closeWithKey: 'Escape',
-		position: 'top-start',
-		adjustableNumbers: false,
-		components: {
-			palette: true,
-			preview: true,
-			opacity: false,
-			hue: true,
-			interaction: {
-				hex: true,
-				rgba: true,
-				hsla: false,
-				hsva: false,
-				cmyk: false,
-				input: true,
-				clear: false,
-				cancel: true,
-				save: true
-			}
-		},
-		strings: {
-			save: __('确定'),
-			clear: __('清除'),
-			cancel: __('恢复博客默认')
+//颜色选择器 & 切换主题色（按需加载 Pickr）
+!function(){
+	let initialized = false;
+	let initPromise = null;
+	function mountThemeColorPicker(){
+		if (initialized) return;
+		if ($("meta[name='argon-enable-custom-theme-color']").attr("content") != 'true'){
+			return;
 		}
-	});
-	themeColorPicker.on('change', instance => {
-		updateThemeColor(pickrObjectToHEX(instance), true);
-	})
-	themeColorPicker.on('save', (color, instance) => {
-		updateThemeColor(pickrObjectToHEX(instance._color), true);
-		themeColorPicker.hide();
-	})
-	themeColorPicker.on('cancel', instance => {
-		themeColorPicker.hide();
-		themeColorPicker.setColor($("meta[name='theme-color-origin']").attr("content").toUpperCase());
-		updateThemeColor($("meta[name='theme-color-origin']").attr("content").toUpperCase(), false);
-		setCookie("argon_custom_theme_color", "", 0);
-	});
-}
+		if (!$("#theme-color-picker").length || typeof Pickr === 'undefined'){
+			return;
+		}
+		initialized = true;
+		let themeColorPicker = new Pickr({
+			el: '#theme-color-picker',
+			container: 'body',
+			theme: 'monolith',
+			closeOnScroll: false,
+			appClass: 'theme-color-picker-box',
+			useAsButton: false,
+			padding: 8,
+			inline: false,
+			autoReposition: true,
+			sliders: 'h',
+			disabled: false,
+			lockOpacity: true,
+			outputPrecision: 0,
+			comparison: false,
+			default: $("meta[name='theme-color']").attr("content"),
+			swatches: ['#5e72e4', '#fa7298', '#009688', '#607d8b', '#2196f3', '#3f51b5', '#ff9700', '#109d58', '#dc4437', '#673bb7', '#212121', '#795547'],
+			defaultRepresentation: 'HEX',
+			showAlways: false,
+			closeWithKey: 'Escape',
+			position: 'top-start',
+			adjustableNumbers: false,
+			components: {
+				palette: true,
+				preview: true,
+				opacity: false,
+				hue: true,
+				interaction: {
+					hex: true,
+					rgba: true,
+					hsla: false,
+					hsva: false,
+					cmyk: false,
+					input: true,
+					clear: false,
+					cancel: true,
+					save: true
+				}
+			},
+			strings: {
+				save: __('确定'),
+				clear: __('清除'),
+				cancel: __('恢复博客默认')
+			}
+		});
+		themeColorPicker.on('change', instance => {
+			updateThemeColor(pickrObjectToHEX(instance), true);
+		});
+		themeColorPicker.on('save', (color, instance) => {
+			updateThemeColor(pickrObjectToHEX(instance._color), true);
+			themeColorPicker.hide();
+		});
+		themeColorPicker.on('cancel', instance => {
+			themeColorPicker.hide();
+			themeColorPicker.setColor($("meta[name='theme-color-origin']").attr("content").toUpperCase());
+			updateThemeColor($("meta[name='theme-color-origin']").attr("content").toUpperCase(), false);
+			setCookie("argon_custom_theme_color", "", 0);
+		});
+	}
+	window.initThemeColorPicker = function(){
+		if (initialized || $("meta[name='argon-enable-custom-theme-color']").attr("content") != 'true'){
+			return Promise.resolve();
+		}
+		if (typeof Pickr !== 'undefined'){
+			mountThemeColorPicker();
+			return Promise.resolve();
+		}
+		if (!initPromise){
+			initPromise = Promise.all([
+				argonLoadStyleOnce(argonGetAssetUrl('/assets/vendor/pickr/themes/monolith.min.css')),
+				argonLoadScriptOnce(argonGetAssetUrl('/assets/vendor/pickr/pickr.es5.min.js'))
+			]).then(mountThemeColorPicker).catch(function(){ initPromise = null; });
+		}
+		return initPromise;
+	};
+}();
 function pickrObjectToHEX(color){
 	let HEXA = color.toHEXA();
 	return ("#" + HEXA[0] + HEXA[1] + HEXA[2]).toUpperCase();
@@ -2381,17 +2585,53 @@ function getCodeFromBlock(block){
 	codeOfBlocks[block.id] = res;
 	return res;
 }
+let argonHighlightAssetsPromise = null;
+function ensureHighlightLoaded(){
+	if (typeof hljs !== 'undefined' && typeof hljs.lineNumbersBlock === 'function'){
+		let cssPromise = (argonConfig.code_highlight && argonConfig.code_highlight.theme_css)
+			? argonLoadStyleOnce(argonConfig.code_highlight.theme_css)
+			: Promise.resolve();
+		return cssPromise;
+	}
+	if (!argonHighlightAssetsPromise){
+		let cssPromise = (argonConfig.code_highlight && argonConfig.code_highlight.theme_css)
+			? argonLoadStyleOnce(argonConfig.code_highlight.theme_css)
+			: Promise.resolve();
+		let jsPromise = (typeof hljs !== 'undefined'
+			? Promise.resolve()
+			: argonLoadScriptOnce(argonGetAssetUrl('/assets/vendor/highlight/highlight.pack.js'))
+		).then(function(){
+			if (typeof hljs !== 'undefined' && typeof hljs.lineNumbersBlock !== 'function'){
+				return argonLoadScriptOnce(argonGetAssetUrl('/assets/vendor/highlight/highlightjs-line-numbers.min.js'));
+			}
+		});
+		argonHighlightAssetsPromise = Promise.all([cssPromise, jsPromise]).catch(function(){
+			argonHighlightAssetsPromise = null;
+		});
+	}
+	return argonHighlightAssetsPromise;
+}
 function highlightJsRender(root = document){
-	if (typeof(hljs) == "undefined"){
+	if (!argonConfig.code_highlight || !argonConfig.code_highlight.enable){
 		return;
 	}
-	if (typeof(argonConfig.code_highlight.enable) == "undefined"){
+	let $preCode = $("article pre.code:not(.hljs-codeblock)", root);
+	let $codeBlocks = $("article pre > code:not([hljs-codeblock-inner])", root);
+	if ($preCode.length === 0 && $codeBlocks.length === 0){
 		return;
 	}
-	if (!argonConfig.code_highlight.enable){
+	if (typeof hljs === 'undefined' || typeof hljs.lineNumbersBlock !== 'function'){
+		ensureHighlightLoaded().then(function(){
+			if (typeof hljs !== 'undefined'){
+				highlightJsRender(root);
+			}
+		});
 		return;
 	}
-	$("article pre.code:not(.hljs-codeblock)", root).each(function(index, block) {
+	if (argonConfig.code_highlight.theme_css){
+		argonLoadStyleOnce(argonConfig.code_highlight.theme_css);
+	}
+	$preCode.each(function(index, block) {
 		if ($(block).hasClass("no-hljs")){
 			return;
 		}
@@ -2403,7 +2643,9 @@ function highlightJsRender(root = document){
 		}
 		$(block).parent().attr("id", randomString());
 		hljs.highlightBlock(block);
-		hljs.lineNumbersBlock(block, {singleLine: true});
+		if (typeof hljs.lineNumbersBlock === 'function'){
+			hljs.lineNumbersBlock(block, {singleLine: true});
+		}
 		$(block).parent().addClass("hljs-codeblock");
 		if (argonConfig.code_highlight.hide_linenumber){
 			$(block).parent().addClass("hljs-hide-linenumber");
@@ -2430,39 +2672,36 @@ function highlightJsRender(root = document){
 					<i class="fa fa-arrows-alt"></i>
 				</div>
 			</div>`);
-		let clipboard = new ClipboardJS("#" + copyBtnID, {
-			text: function(trigger) {
-				return getCodeFromBlock($(block).parent()[0]);
-			}
-		});
-		clipboard.on('success', function(e) {
-			iziToast.show({
-				title: __("复制成功"),
-				message: __("代码已复制到剪贴板"),
-				class: 'shadow',
-				position: 'topRight',
-				backgroundColor: '#2dce89',
-				titleColor: '#ffffff',
-				messageColor: '#ffffff',
-				iconColor: '#ffffff',
-				progressBarColor: '#ffffff',
-				icon: 'fa fa-check',
-				timeout: 5000
-			});
-		});
-		clipboard.on('error', function(e) {
-			iziToast.show({
-				title: __("复制失败"),
-				message: __("请手动复制代码"),
-				class: 'shadow',
-				position: 'topRight',
-				backgroundColor: '#f5365c',
-				titleColor: '#ffffff',
-				messageColor: '#ffffff',
-				iconColor: '#ffffff',
-				progressBarColor: '#ffffff',
-				icon: 'fa fa-close',
-				timeout: 5000
+		$("#" + copyBtnID).on("click", function(){
+			let codeText = getCodeFromBlock($(block).parent()[0]);
+			argonCopyText(codeText).then(function(){
+				iziToast.show({
+					title: __("复制成功"),
+					message: __("代码已复制到剪贴板"),
+					class: 'shadow',
+					position: 'topRight',
+					backgroundColor: '#2dce89',
+					titleColor: '#ffffff',
+					messageColor: '#ffffff',
+					iconColor: '#ffffff',
+					progressBarColor: '#ffffff',
+					icon: 'fa fa-check',
+					timeout: 5000
+				});
+			}).catch(function(){
+				iziToast.show({
+					title: __("复制失败"),
+					message: __("请手动复制代码"),
+					class: 'shadow',
+					position: 'topRight',
+					backgroundColor: '#f5365c',
+					titleColor: '#ffffff',
+					messageColor: '#ffffff',
+					iconColor: '#ffffff',
+					progressBarColor: '#ffffff',
+					icon: 'fa fa-close',
+					timeout: 5000
+				});
 			});
 		});
 	});

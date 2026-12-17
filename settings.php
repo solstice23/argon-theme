@@ -1777,6 +1777,29 @@ window.pjaxLoaded = function(){
 						</td>
 					</tr>
 					<tr>
+						<th><label><?php _e('禁用前端 jQuery Migrate', 'argon');?></label></th>
+						<td>
+							<select name="argon_disable_jquery_migrate">
+								<?php $argon_disable_jquery_migrate = get_option('argon_disable_jquery_migrate'); ?>
+								<option value="false" <?php if ($argon_disable_jquery_migrate=='false'){echo 'selected';} ?>><?php _e('不禁用', 'argon');?></option>
+								<option value="true" <?php if ($argon_disable_jquery_migrate=='true'){echo 'selected';} ?>><?php _e('禁用', 'argon');?></option>
+							</select>
+							<p class="description"><?php _e('Argon 主题自身不依赖旧版 jQuery Migrate API。若确认已安装插件也无旧版 jQuery API 依赖，可禁用以减少前端 JS 体积。', 'argon');?></p>
+						</td>
+					</tr>
+					<tr>
+						<th><label><?php _e('精简古腾堡区块前端样式', 'argon');?></label></th>
+						<td>
+							<select name="argon_disable_unused_block_styles">
+								<?php $argon_disable_unused_block_styles = get_option('argon_disable_unused_block_styles'); ?>
+								<option value="false" <?php if ($argon_disable_unused_block_styles=='false'){echo 'selected';} ?>><?php _e('不移除 (默认)', 'argon');?></option>
+								<option value="non-singular" <?php if ($argon_disable_unused_block_styles=='non-singular'){echo 'selected';} ?>><?php _e('仅在列表/归档页移除', 'argon');?></option>
+								<option value="all" <?php if ($argon_disable_unused_block_styles=='all'){echo 'selected';} ?>><?php _e('全站前端移除', 'argon');?></option>
+							</select>
+							<p class="description"><?php _e('移除 WordPress 核心注入的区块与全局内联样式（wp-block-library、global-styles、classic-theme-styles）。若文章大量依赖古腾堡原生区块样式，请勿选“全站前端移除”；开启 PJAX 时也不建议选择“仅在列表/归档页移除”。', 'argon');?></p>
+						</td>
+					</tr>
+					<tr>
 						<th><label><?php _e('禁用 Argon 代码块样式', 'argon');?></label></th>
 						<td>
 							<select name="argon_disable_codeblock_style">
@@ -2217,6 +2240,8 @@ function argon_update_themeoptions(){
 		argon_update_option('argon_article_header_style');
 		argon_update_option('argon_text_gravatar');
 		argon_update_option('argon_disable_googlefont');
+		argon_update_option('argon_disable_jquery_migrate');
+		argon_update_option('argon_disable_unused_block_styles');
 		argon_update_option('argon_disable_codeblock_style');
 		argon_update_option('argon_reference_list_title');
 		argon_update_option('argon_trim_words_count');

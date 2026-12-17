@@ -41,23 +41,112 @@ switch ($argon_assets_path) {
 
 function argon_enqueue_theme_scripts() {
 	$assets_path = !empty($GLOBALS['assets_path']) ? $GLOBALS['assets_path'] : get_template_directory_uri();
+	$local_path = get_template_directory_uri();
+	$is_local_assets = ($assets_path === $local_path);
+	$use_min = !(defined('SCRIPT_DEBUG') && SCRIPT_DEBUG);
+	$min_suffix = $use_min ? '.min' : '';
+	$local_style_suffix = ($is_local_assets && $use_min) ? '.min' : '';
 	$theme_version = !empty($GLOBALS['theme_version']) ? $GLOBALS['theme_version'] : wp_get_theme()->get('Version');
 
 	wp_enqueue_style("argon_css_merged", $assets_path . "/assets/argon_css_merged.css", array(), $theme_version);
-	wp_enqueue_style("style", $assets_path . "/style.css", array("argon_css_merged"), $theme_version);
+	wp_enqueue_style("style", $assets_path . "/style" . $local_style_suffix . ".css", array("argon_css_merged"), $theme_version);
 	// Keep the UI styles paired with the local templates, even when the base theme uses a CDN.
-	wp_enqueue_style("argon-native-ui", get_template_directory_uri() . "/assets/css/native-ui.css", array("style"), $theme_version . ".2");
+	wp_enqueue_style("argon-native-ui", $local_path . "/assets/css/native-ui" . $min_suffix . ".css", array("style"), $theme_version . ".3");
 	if (get_option('argon_disable_googlefont') != 'true') {
 		wp_enqueue_style("googlefont", "//fonts.googleapis.com/css?family=Open+Sans:300,400,600,700|Noto+Serif+SC:300,600&display=swap", array(), null);
 	}
-	// 采用 WordPress 官方核心依赖：jquery, clipboard, wp-i18n
-	wp_enqueue_script("argon_js_merged", $assets_path . "/assets/argon_js_merged.js", array('jquery', 'clipboard'), $theme_version, false);
+	wp_enqueue_script("argon_js_merged", $assets_path . "/assets/argon_js_merged.js", array('jquery'), $theme_version, false);
 	wp_enqueue_script("argonjs", $assets_path . "/assets/js/argon.min.js", array("argon_js_merged"), $theme_version, true);
-	wp_enqueue_script("argon-native-ui", get_template_directory_uri() . "/assets/js/native-ui.js", array(), $theme_version . ".2", true);
-	wp_enqueue_script("argontheme", get_template_directory_uri() . "/argontheme.js", array("jquery", "wp-i18n", "clipboard", "argon_js_merged", "argonjs", "argon-native-ui"), $theme_version . ".2", true);
-	wp_set_script_translations("argontheme", "argon", get_template_directory() . "/languages");
+	wp_enqueue_script("argon-native-ui", $local_path . "/assets/js/native-ui" . $min_suffix . ".js", array(), $theme_version . ".3", true);
+	wp_enqueue_script("argontheme", $local_path . "/argontheme" . $min_suffix . ".js", array("jquery", "argon_js_merged", "argonjs", "argon-native-ui"), $theme_version . ".3", true);
 }
 add_action('wp_enqueue_scripts', 'argon_enqueue_theme_scripts');
+
+function argon_defer_theme_scripts($tag, $handle, $src) {
+	if (is_admin()) {
+		return $tag;
+	}
+	$defer_handles = array('argon_js_merged', 'argonjs', 'argon-native-ui', 'argontheme');
+	if (in_array($handle, $defer_handles, true)) {
+		if (strpos($tag, ' defer') === false && strpos($tag, ' async') === false) {
+			$tag = str_replace(' src=', ' defer src=', $tag);
+		}
+	}
+	return $tag;
+}
+add_filter('script_loader_tag', 'argon_defer_theme_scripts', 10, 3);
+
+function argon_remove_jquery_migrate($scripts) {
+	if (is_admin() || get_option('argon_disable_jquery_migrate', 'false') !== 'true') {
+		return;
+	}
+	if (isset($scripts->registered['jquery'])) {
+		$script = $scripts->registered['jquery'];
+		if (!empty($script->deps)) {
+			$script->deps = array_diff($script->deps, array('jquery-migrate'));
+		}
+	}
+}
+add_action('wp_default_scripts', 'argon_remove_jquery_migrate');
+
+function argon_dequeue_unused_block_styles() {
+	if (is_admin()) {
+		return;
+	}
+	$mode = get_option('argon_disable_unused_block_styles', 'false');
+	if ($mode !== 'all' && $mode !== 'non-singular') {
+		return;
+	}
+	if ($mode === 'non-singular' && is_singular()) {
+		return;
+	}
+	wp_dequeue_style('wp-block-library');
+	wp_dequeue_style('wp-block-library-theme');
+	wp_dequeue_style('wc-blocks-style');
+	wp_dequeue_style('global-styles');
+	wp_dequeue_style('classic-theme-styles');
+}
+add_action('wp_enqueue_scripts', 'argon_dequeue_unused_block_styles', 100);
+
+function argon_preload_banner_image() {
+	if (is_admin()) {
+		return;
+	}
+	$banner_size = get_option('argon_banner_size', 'full');
+	$transparent_banner = get_option('argon_page_background_banner_style') === 'transparent'
+		&& apply_filters('argon_page_background_url', get_option('argon_page_background_url')) != '';
+	if ($banner_size === 'hide' || $transparent_banner) {
+		return;
+	}
+	if (is_singular(array('post', 'page')) && get_page_template_slug() !== 'shuoshuo.php'
+		&& get_option('argon_show_thumbnail_in_banner_in_content_page') === 'true'
+		&& argon_has_post_thumbnail(get_queried_object_id())) {
+		return;
+	}
+	if (get_option('argon_banner_background_url') != '') {
+		$url = get_banner_background_url();
+		if ($url !== '' && esc_url_raw($url) !== '') {
+			echo '<link rel="preload" as="image" href="' . esc_url($url) . '" fetchpriority="high">' . "\n";
+		}
+	}
+}
+add_action('wp_head', 'argon_preload_banner_image', 1);
+
+function argon_optimize_footer_html($html) {
+	if (!is_string($html) || $html === '' || stripos($html, '<img') === false || !class_exists('WP_HTML_Tag_Processor')) {
+		return $html;
+	}
+	$tags = new WP_HTML_Tag_Processor($html);
+	while ($tags->next_tag(array('tag_name' => 'img'))) {
+		if ($tags->get_attribute('loading') === null) {
+			$tags->set_attribute('loading', 'lazy');
+		}
+		if ($tags->get_attribute('decoding') === null) {
+			$tags->set_attribute('decoding', 'async');
+		}
+	}
+	return $tags->get_updated_html();
+}
 
 //翻译 Hook
 function argon_locate_filter($locate){
@@ -1952,7 +2041,7 @@ function get_avatar_by_qqnumber($avatar){
 	if (!empty($qqnumber)){
 		preg_match_all('/width=\'(.*?)\'/', $avatar, $preg_res);
 		$size = $preg_res[1][0];
-		return "<img src='https://q1.qlogo.cn/g?b=qq&s=640&nk=" . $qqnumber ."' class='avatar avatar-" . $size . " photo' width='" . $size . "' height='" . $size . "'>";
+		return "<img src='https://q1.qlogo.cn/g?b=qq&s=640&nk=" . $qqnumber ."' class='avatar avatar-" . $size . " photo' width='" . $size . "' height='" . $size . "' alt='' loading='lazy' decoding='async'>";
 	}
 	return $avatar;
 }
@@ -2788,7 +2877,7 @@ function shortcode_friend_link($attr,$content=""){
 				<div class='card shadow-sm friend-link-container" . ($friendlink -> link_image == "" ? " no-avatar" : "") . "'>";
 		if ($friendlink -> link_image != ''){
 			$out .= "
-					<img src='" . $friendlink -> link_image . "' class='friend-link-avatar bg-gradient-secondary'>";
+					<img src='" . $friendlink -> link_image . "' class='friend-link-avatar bg-gradient-secondary' alt='' loading='lazy' decoding='async'>";
 		}
 		$out .= "	<div class='friend-link-content'>
 						<div class='friend-link-title title text-primary'>

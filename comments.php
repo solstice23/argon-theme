@@ -151,21 +151,30 @@
 							</style>
 							<?php if (get_option('argon_get_captcha_by_ajax', 'false') == 'true') {?>
 								<script>
-									$(".post-comment-captcha-container").attr("captcha", "Loading...");
-									$.ajax({
-										url : argonConfig.wp_path + "wp-admin/admin-ajax.php",
-										type : "POST",
-										dataType : "json",
-										data : {
-											action: "get_captcha",
-										},
-										success : function(result){
-											$(".post-comment-captcha-container").attr("captcha", result['captcha']);
-										},
-										error : function(xhr){
-											$(".post-comment-captcha-container").attr("captcha", "<?php _e('获取验证码失败', 'argon');?>");
+									(function(){
+										function loadCommentCaptcha(){
+											$(".post-comment-captcha-container").attr("captcha", "Loading...");
+											$.ajax({
+												url : argonConfig.wp_path + "wp-admin/admin-ajax.php",
+												type : "POST",
+												dataType : "json",
+												data : {
+													action: "get_captcha",
+												},
+												success : function(result){
+													$(".post-comment-captcha-container").attr("captcha", result['captcha']);
+												},
+												error : function(xhr){
+													$(".post-comment-captcha-container").attr("captcha", "<?php _e('获取验证码失败', 'argon');?>");
+												}
+											});
 										}
-									});
+										if (document.readyState === 'loading'){
+											document.addEventListener('DOMContentLoaded', loadCommentCaptcha, { once: true });
+										} else {
+											loadCommentCaptcha();
+										}
+									})();
 								</script>
 							<?php } ?>
 						</div>

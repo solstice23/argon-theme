@@ -130,6 +130,8 @@
 		document.documentElement.classList.remove("no-js");
 		var argonConfig = {
 			wp_path: "<?php echo $GLOBALS['wp_path']; ?>",
+			assets_path: "<?php echo esc_url($GLOBALS['assets_path']); ?>",
+			theme_version: "<?php echo esc_js($GLOBALS['theme_version']); ?>",
 			language: "<?php echo argon_get_locate(); ?>",
 			dateFormat: "<?php echo get_option('argon_dateformat', 'YMD'); ?>",
 			<?php if (get_option('argon_enable_zoomify') == 'true'){ ?>
@@ -160,7 +162,8 @@
 				enable: <?php echo get_option('argon_enable_code_highlight', 'false'); ?>,
 				hide_linenumber: <?php echo get_option('argon_code_highlight_hide_linenumber', 'false'); ?>,
 				transparent_linenumber: <?php echo get_option('argon_code_highlight_transparent_linenumber', 'false'); ?>,
-				break_line: <?php echo get_option('argon_code_highlight_break_line', 'false'); ?>
+				break_line: <?php echo get_option('argon_code_highlight_break_line', 'false'); ?>,
+				theme_css: "<?php echo esc_url($GLOBALS['assets_path'] . '/assets/vendor/highlight/styles/' . (get_option('argon_code_theme') == '' ? 'vs2015' : get_option('argon_code_theme')) . '.css'); ?>"
 			}
 		}
 	</script>
@@ -168,14 +171,14 @@
 		var darkmodeAutoSwitch = "<?php echo (get_option("argon_darkmode_autoswitch") == '' ? 'false' : get_option("argon_darkmode_autoswitch"));?>";
 		function setDarkmode(enable){
 			if (enable == true){
-				$("html").addClass("darkmode");
+				document.documentElement.classList.add("darkmode");
 			}else{
-				$("html").removeClass("darkmode");
+				document.documentElement.classList.remove("darkmode");
 			}
-			$(window).trigger("scroll");
+			window.dispatchEvent(new Event("scroll"));
 		}
 		function toggleDarkmode(){
-			if ($("html").hasClass("darkmode")){
+			if (document.documentElement.classList.contains("darkmode")){
 				setDarkmode(false);
 				sessionStorage.setItem("Argon_Enable_Dark_Mode", "false");
 			}else{
@@ -220,33 +223,35 @@
 		}
 
 		function toggleAmoledDarkMode(){
-			$("html").toggleClass("amoled-dark");
-			if ($("html").hasClass("amoled-dark")){
+			document.documentElement.classList.toggle("amoled-dark");
+			if (document.documentElement.classList.contains("amoled-dark")){
 				localStorage.setItem("Argon_Enable_Amoled_Dark_Mode", "true");
 			}else{
 				localStorage.setItem("Argon_Enable_Amoled_Dark_Mode", "false");
 			}
 		}
 		if (localStorage.getItem("Argon_Enable_Amoled_Dark_Mode") == "true"){
-			$("html").addClass("amoled-dark");
+			document.documentElement.classList.add("amoled-dark");
 		}else if (localStorage.getItem("Argon_Enable_Amoled_Dark_Mode") == "false"){
-			$("html").removeClass("amoled-dark");
+			document.documentElement.classList.remove("amoled-dark");
 		}
 	</script>
 	<script>
 		if (navigator.userAgent.indexOf("Safari") !== -1 && navigator.userAgent.indexOf("Chrome") === -1){
-			$("html").addClass("using-safari");
+			document.documentElement.classList.add("using-safari");
 		}
 	</script>
 
-	<?php if (get_option('argon_enable_smoothscroll_type') == '2') { /*平滑滚动*/?>
-		<script src="<?php echo $GLOBALS['assets_path']; ?>/assets/vendor/smoothscroll/smoothscroll2.js"></script>
+	<?php
+		$smoothscroll_min = ($GLOBALS['assets_path'] === get_template_directory_uri() && !(defined('SCRIPT_DEBUG') && SCRIPT_DEBUG)) ? '.min' : '';
+		if (get_option('argon_enable_smoothscroll_type') == '2') { /*平滑滚动*/?>
+		<script defer src="<?php echo $GLOBALS['assets_path']; ?>/assets/vendor/smoothscroll/smoothscroll2<?php echo $smoothscroll_min; ?>.js"></script>
 	<?php }else if (get_option('argon_enable_smoothscroll_type') == '3'){?>
-		<script src="<?php echo $GLOBALS['assets_path']; ?>/assets/vendor/smoothscroll/smoothscroll3.min.js"></script>
+		<script defer src="<?php echo $GLOBALS['assets_path']; ?>/assets/vendor/smoothscroll/smoothscroll3.min.js"></script>
 	<?php }else if (get_option('argon_enable_smoothscroll_type') == '1_pulse'){?>
-		<script src="<?php echo $GLOBALS['assets_path']; ?>/assets/vendor/smoothscroll/smoothscroll1_pulse.js"></script>
+		<script defer src="<?php echo $GLOBALS['assets_path']; ?>/assets/vendor/smoothscroll/smoothscroll1_pulse<?php echo $smoothscroll_min; ?>.js"></script>
 	<?php }else if (get_option('argon_enable_smoothscroll_type') != 'disabled'){?>
-		<script src="<?php echo $GLOBALS['assets_path']; ?>/assets/vendor/smoothscroll/smoothscroll1.js"></script>
+		<script defer src="<?php echo $GLOBALS['assets_path']; ?>/assets/vendor/smoothscroll/smoothscroll1<?php echo $smoothscroll_min; ?>.js"></script>
 	<?php }?>
 </head>
 
@@ -287,7 +292,7 @@
 				<div class="navbar-brand mr-0">
 					<?php if (get_option('argon_toolbar_icon') != '') { /*顶栏ICON(如果选项中开启)*/?>
 						<a class="navbar-brand navbar-icon mr-lg-5" href="<?php echo get_option('argon_toolbar_icon_link'); ?>">
-							<img src="<?php echo get_option('argon_toolbar_icon'); ?>">
+							<img src="<?php echo get_option('argon_toolbar_icon'); ?>" alt="" decoding="async">
 						</a>
 					<?php }?>
 					<?php
@@ -334,14 +339,14 @@
 										$output .= "\n
 										<li class='nav-item dropdown'>
 											<a href='" . $object -> url . "' class='nav-link' data-toggle='dropdown' no-pjax onclick='return false;' title='" . $object -> description . "'>
-										  		<i class='ni ni-book-bookmark d-lg-none'></i>
+										  		<i class='fa fa-bookmark-o d-lg-none' aria-hidden='true'></i>
 												<span class='nav-link-inner--text'>" . $object -> title . "</span>
 										  </a>";
 									}else{
 										$output .= "\n
 										<li class='nav-item'>
 											<a href='" . $object -> url . "' class='nav-link' target='" . $object -> target . "' title='" . $object -> description . "'>
-										  		<i class='ni ni-book-bookmark d-lg-none'></i>
+										  		<i class='fa fa-bookmark-o d-lg-none' aria-hidden='true'></i>
 												<span class='nav-link-inner--text'>" . $object -> title . "</span>
 										  </a>";
 									}
