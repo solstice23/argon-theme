@@ -32,27 +32,40 @@
 						?>
 					</div>
 					<script>
-						$(".search-filter").prop("checked", false);
-						$("<?php echo "#search_filter_" . implode(",#search_filter_", $current_filters_type); ?>").prop("checked", true);
+						(function(){
+							function syncSearchFilters(){
+								$(".search-filter").prop("checked", false);
+								$("<?php echo "#search_filter_" . implode(",#search_filter_", $current_filters_type); ?>").prop("checked", true);
+							}
+							if (document.readyState === 'loading'){
+								document.addEventListener('DOMContentLoaded', syncSearchFilters, { once: true });
+							} else {
+								syncSearchFilters();
+							}
+						})();
 					</script>
 			<?php } ?>
 			<p class="text-black mt-3 mb-0 opacity-8">
-				<i class="fa fa-file mr-1"></i>
+				<i class="fa fa-file-o mr-1"></i>
 				<?php global $wp_query; echo $wp_query -> found_posts; ?> <?php _e('个结果', 'argon');?>
 			</p>
 		</div>
 	</div>
 </div>
+
 <?php get_sidebar(); ?>
 
 <div id="primary" class="content-area">
-	<main id="main" class="site-main article-list search-result" role="main">
+	<main id="main" tabindex="-1" class="site-main article-list search-result" role="main">
 	<?php if ( have_posts() ) : ?>
 		<?php
 			while ( have_posts() ) :
 				the_post();
-				get_template_part( 'template-parts/preview/content-preview', get_post_type() );
-
+				if (get_post_type() == 'shuoshuo'){
+					get_template_part( 'template-parts/content-shuoshuo-preview' );
+				}else{
+					get_template_part( 'template-parts/content-preview', get_option('argon_article_list_layout', '1'));
+				}
 			endwhile;
 		?>
 		<?php
@@ -60,7 +73,7 @@
 		?>
 		<?php
 	else :
-		get_template_part( 'template-parts/preview/content', 'none-search' );
+		get_template_part( 'template-parts/content', 'none-search' );
 	endif;
 	?>
 
