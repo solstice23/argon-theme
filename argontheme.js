@@ -974,7 +974,6 @@ if (argonConfig.waterflow_columns != "1") {
 		}
 
 		let postID = $("#post_comment_post_id").val();
-		let commentCaptchaSeed = $("#post_comment_captcha_seed").val();
 
 		let isError = false;
 		let errorMsg = "";
@@ -1085,7 +1084,6 @@ if (argonConfig.waterflow_columns != "1") {
 				url: commentLink,
 				comment_post_ID: postID,
 				comment_parent: replyID,
-				comment_captcha_seed: commentCaptchaSeed,
 				comment_captcha: commentCaptcha,
 				"wp-comment-cookies-consent": "yes",
 				use_markdown: useMarkdown,
@@ -1109,6 +1107,11 @@ if (argonConfig.waterflow_columns != "1") {
 
 				//判断是否有错误
 				if (result.status == "failed"){
+					//验证码已过期 / 错误次数过多时，服务端会下发新的验证码
+					if (result.captcha){
+						$("#post_comment_captcha + style").html(".post-comment-captcha-container:before{content: '" + result.captcha + "';}");
+						$("#post_comment_captcha").val("");
+					}
 					iziToast.destroy();
 					iziToast.show({
 						title: __("评论发送失败"),
@@ -1168,7 +1171,6 @@ if (argonConfig.waterflow_columns != "1") {
 				//复位评论表单
 				cancelReply();
 				$("#post_comment_content").val("");
-				$("#post_comment_captcha_seed").val(result.newCaptchaSeed);
 				$("#post_comment_captcha + style").html(".post-comment-captcha-container:before{content: '" + result.newCaptcha + "';}");
 				$("#post_comment_captcha").val(result.newCaptchaAnswer);
 				$("body,html").animate({
