@@ -1171,20 +1171,80 @@ function comment_author_link_filter($html){
 }
 add_filter('get_comment_author_link', 'comment_author_link_filter');
 //评论验证码生成 & 验证
+//验证码有效期（秒），过期后需要刷新页面重新获取
+function get_comment_captcha_expiration(){
+	return (int) apply_filters('argon_comment_captcha_expiration', 30 * 60);
+}
+//同一个验证码允许被提交的错误次数，超过后作废
+function get_comment_captcha_max_attempts(){
+	return (int) apply_filters('argon_comment_captcha_max_attempts', 5);
+}
+//验证码错误计数的统计窗口（秒），窗口内错误次数超限后暂时拒绝提交
+function get_comment_captcha_fail_window(){
+	return (int) apply_filters('argon_comment_captcha_fail_window', 10 * 60);
+}
+//当前站点是否要求提交验证码（与评论区是否渲染验证码保持一致）
+function comment_captcha_required(){
+	return get_option('argon_comment_need_captcha') != 'false';
+}
+//换发新的验证码（同时重置有效期）
+function rotate_comment_captcha_seed(){
+	$captchaSeed = random_int(0 , 500000000);
+	$_SESSION['captchaSeed'] = $captchaSeed;
+	$_SESSION['captchaSeedTime'] = time();
+	return $captchaSeed;
+}
+//统计窗口内的验证码错误次数（换发验证码不会清零，避免被逐次穷举）
+function get_comment_captcha_fail_count(){
+	if (!isset($_SESSION['captchaFails']) || !is_array($_SESSION['captchaFails'])){
+		return 0;
+	}
+	$fails = $_SESSION['captchaFails'];
+	if (empty($fails['time']) || (time() - (int) $fails['time']) > get_comment_captcha_fail_window()){
+		return 0;
+	}
+	return (int) $fails['count'];
+}
+function add_comment_captcha_fail(){
+	$count = get_comment_captcha_fail_count();
+	$_SESSION['captchaFails'] = array(
+		'time' => $count == 0 ? time() : (int) $_SESSION['captchaFails']['time'],
+		'count' => $count + 1
+	);
+}
+function clear_comment_captcha_fails(){
+	unset($_SESSION['captchaFails']);
+}
 function get_comment_captcha_seed($refresh = false){
 	if (isset($_SESSION['captchaSeed']) && !$refresh){
 		$res = $_SESSION['captchaSeed'];
+		if (!isset($_SESSION['captchaSeedTime'])){
+			//升级前签发的验证码没有记录签发时间，首次访问时补记，避免老会话的验证码直接失效
+			$_SESSION['captchaSeedTime'] = time();
+		}
 		if (empty($_POST)){
 			session_write_close();
 		}
 		return $res;
 	}
-	$captchaSeed = rand(0 , 500000000);
-	$_SESSION['captchaSeed'] = $captchaSeed;
-	session_write_close();
+	$captchaSeed = rotate_comment_captcha_seed();
+	if (!empty($_POST)){
+		//提交评论时才发现会话中没有验证码（会话丢失 / 被清理），页面上显示的验证码已无法再校验
+		$GLOBALS['argon_comment_captcha_regenerated'] = true;
+		//保持会话打开，便于本次请求内换发的新验证码被保存
+	}else{
+		session_write_close();
+	}
 	return $captchaSeed;
 }
 get_comment_captcha_seed();
+function is_comment_captcha_expired(){
+	if (!isset($_SESSION['captchaSeedTime'])){
+		return false;
+	}
+	$expiration = get_comment_captcha_expiration();
+	return $expiration > 0 && (time() - (int) $_SESSION['captchaSeedTime']) > $expiration;
+}
 class captcha_calculation{ //数字验证码
 	var $captchaSeed;
 	function __construct($seed) {
@@ -1252,18 +1312,35 @@ class captcha_calculation{ //数字验证码
 		return "";
 	}
 	function check($answer){
-		if ($answer == self::getAnswer()){
-			return true;
+		//严格比较：只接受非负整数答案，避免 null / 空串 / 非数字与 0 等价而被判为通过
+		if (is_array($answer) || is_object($answer)){
+			return false;
 		}
-		return false;
+		$answer = trim((string) $answer);
+		if (!preg_match('/^[0-9]+$/', $answer)){
+			return false;
+		}
+		$expected = self::getAnswer();
+		if (!is_numeric($expected)){
+			return false;
+		}
+		return (int) $answer === (int) $expected;
 	}
 }
-function wrong_captcha(){
-	exit(json_encode(array(
+function wrong_captcha($msg = ''){
+	if ($msg == ''){
+		$msg = __('验证码错误', 'argon');
+	}
+	$response = array(
 		'status' => 'failed',
-		'msg' => __('验证码错误', 'argon'),
+		'msg' => $msg,
 		'isAdmin' => current_user_can('level_7')
-	)));
+	);
+	if (comment_captcha_required() && wp_doing_ajax()){
+		//失败后回传当前验证码，前端可直接刷新验证码输入框
+		$response['captcha'] = get_comment_captcha();
+	}
+	exit(json_encode($response));
 	//wp_die('验证码错误，评论失败');
 }
 function get_comment_captcha(){
@@ -1274,17 +1351,47 @@ function get_comment_captcha_answer(){
 	$captcha = new captcha_calculation(get_comment_captcha_seed());
 	return $captcha -> getAnswer();
 }
-function check_comment_captcha($comment){
-	if (get_option('argon_comment_need_captcha') == 'false'){
-		return $comment;
+//校验评论验证码，返回 true 或 WP_Error
+function verify_comment_captcha($answer = null){
+	if (!comment_captcha_required()){
+		return true;
 	}
-	$answer = $_POST['comment_captcha'];
-	if(current_user_can('level_7')){
-		return $comment;
+	if (current_user_can('level_7')){
+		return true;
+	}
+	if (!empty($GLOBALS['argon_comment_captcha_regenerated']) || is_comment_captcha_expired()){
+		//页面上的验证码已失效（会话丢失或超过有效期），换发新验证码并给出明确提示
+		rotate_comment_captcha_seed();
+		return new WP_Error('argon_captcha_expired', __('验证码已过期，请刷新页面后重新提交评论', 'argon'));
+	}
+	$fails = get_comment_captcha_fail_count();
+	if ($fails >= get_comment_captcha_max_attempts()){
+		//统计窗口内错误次数过多，作废当前验证码并暂时拒绝提交，避免被穷举
+		rotate_comment_captcha_seed();
+		return new WP_Error('argon_captcha_locked', __('验证码错误次数过多，请稍后再试', 'argon'));
+	}
+	if ($answer === null){
+		$answer = isset($_POST['comment_captcha']) ? $_POST['comment_captcha'] : '';
 	}
 	$captcha = new captcha_calculation(get_comment_captcha_seed());
 	if (!($captcha -> check($answer))){
-		wrong_captcha();
+		add_comment_captcha_fail();
+		return new WP_Error('argon_captcha_invalid', __('验证码错误', 'argon'));
+	}
+	//验证码一次性使用：通过后立即换发，避免同一个答案被重复提交
+	clear_comment_captcha_fails();
+	rotate_comment_captcha_seed();
+	$GLOBALS['argon_comment_captcha_verified'] = true;
+	return true;
+}
+function check_comment_captcha($comment){
+	if (!empty($GLOBALS['argon_comment_captcha_verified'])){
+		//ajax_post_comment 已经校验并消费过验证码
+		return $comment;
+	}
+	$result = verify_comment_captcha();
+	if (is_wp_error($result)){
+		wrong_captcha($result -> get_error_message());
 	}
 	return $comment;
 }
@@ -1313,6 +1420,11 @@ function ajax_post_comment(){
 			)));
 		}
 	}
+	//服务端强制校验验证码，不依赖前端校验
+	$captcha = verify_comment_captcha();
+	if (is_wp_error($captcha)){
+		wrong_captcha($captcha -> get_error_message());
+	}
 	if (get_option('argon_comment_enable_qq_avatar') == 'true'){
 		if (check_qqnumber($_POST['email'])){
 			$_POST['qq'] = $_POST['email'];
@@ -1327,11 +1439,16 @@ function ajax_post_comment(){
 		if (!empty($msg)){
 			$msg = $comment -> get_error_message();
 		}
-		exit(json_encode(array(
+		$response = array(
 			'status' => 'failed',
 			'msg' => $msg,
 			'isAdmin' => current_user_can('level_7')
-		)));
+		);
+		if (comment_captcha_required()){
+			//验证码已在本次请求中消费，回传新验证码供前端刷新
+			$response['captcha'] = get_comment_captcha();
+		}
+		exit(json_encode($response));
 	}
 	$user = wp_get_current_user();
 	do_action('set_comment_cookies', $comment, $user);
@@ -1363,7 +1480,6 @@ function ajax_post_comment(){
 		'id' => $comment -> comment_ID,
 		'parentID' => $comment -> comment_parent,
 		'commentOrder' => (get_option("comment_order") == "" ? "desc" : get_option("comment_order")),
-		'newCaptchaSeed' => $newCaptchaSeed,
 		'newCaptcha' => $newCaptcha,
 		'newCaptchaAnswer' => $newCaptchaAnswer,
 		'isAdmin' => current_user_can('level_7'),

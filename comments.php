@@ -137,6 +137,7 @@
 						</div>
 					</div>
 				</div>
+				<?php if (comment_captcha_required()) { ?>
 				<div class="<?php echo $col3_class;?>">
 					<div class="form-group">
 						<div class="input-group input-group-alternative mb-4 post-comment-captcha-container" captcha="<?php echo get_comment_captcha(get_comment_captcha_seed());?>">
@@ -171,6 +172,7 @@
 						</div>
 					</div>
 				</div>
+				<?php } ?>
 			</div>
 			<div class="row hide-on-comment-editing" id="post_comment_extra_input" style="display: none";>
 				<div class="col-md-12" style="margin-bottom: -10px;">
@@ -228,7 +230,6 @@
 					<?php } ?>
 				</div>
 			</div>
-			<input id="post_comment_captcha_seed" value="<?php echo $commentCaptchaSeed;?>" style="display: none;"></input>
 			<input id="post_comment_post_id" value="<?php echo get_the_ID();?>" style="display: none;"></input>
 		</form>
 	</div>
